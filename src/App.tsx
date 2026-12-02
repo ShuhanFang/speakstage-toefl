@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { questions, sourceLabels } from './data/questions'
 import { evaluateAttempt } from './lib/evaluate'
-import { databaseEnabled, saveAttempt } from './lib/supabase'
+import { databaseEnabled, saveAttempt, transcribeRecording } from './lib/supabase'
 import type { AttemptResult, ListenRepeatSentence, PracticeMode, Question, QuestionSource, Screen } from './types'
 
 interface SpeechRecognizer {
@@ -59,6 +59,7 @@ function App() {
   const [audioBlob, setAudioBlob] = useState<Blob>()
   const [transcript, setTranscript] = useState('')
   const [durationSeconds, setDurationSeconds] = useState(0)
+  const [transcribing, setTranscribing] = useState(false)
   const [attemptResult, setAttemptResult] = useState<AttemptResult | null>(null)
   const [saveStatus, setSaveStatus] = useState('')
   const mediaRecorder = useRef<MediaRecorder | null>(null)
@@ -96,6 +97,7 @@ function App() {
     setTranscript('')
     transcriptRef.current = ''
     setDurationSeconds(0)
+    setTranscribing(false)
     setAttemptResult(null)
     setSaveStatus('')
   }
@@ -163,14 +165,14 @@ function App() {
             transcriptRef.current = nextTranscript.trim()
             setTranscript(transcriptRef.current)
           }
-          recognizer.onerror = () => setSaveStatus('录音继续进行，但浏览器没有返回识别文本；本次将只保存录音。')
+          recognizer.onerror = () => setSaveStatus('录音继续进行；停止后将尝试服务器转写。')
           recognizer.start()
           speechRecognizer.current = recognizer
         } catch {
-          setSaveStatus('录音继续进行，但当前浏览器不支持同步转写；本次将只保存录音。')
+          setSaveStatus('当前浏览器不支持同步转写；停止后将使用服务器转写。')
         }
       } else {
-        setSaveStatus('录音继续进行，但当前浏览器不支持同步转写；本次将只保存录音。')
+        setSaveStatus('当前浏览器不支持同步转写；停止后将使用服务器转写。')
       }
       recorder.start()
       setRecording(true)
@@ -203,17 +205,38 @@ function App() {
   }
 
   async function finishAttempt() {
-    if (!currentSentence) return
+    if (!currentSentence || transcribing) return
+    setTranscribing(true)
     const question = sentenceAsQuestion(selectedSet, currentSentence, sentenceIndex)
-    const result = evaluateAttempt(question, transcriptRef.current || transcript, durationSeconds)
+    let finalTranscript = transcriptRef.current || transcript
+    let usedServerTranscription = false
+    let transcriptionWarning = ''
+
+    if (!finalTranscript && audioBlob && databaseEnabled) {
+      setSaveStatus('正在进行服务器语音转写…')
+      try {
+        finalTranscript = await transcribeRecording(audioBlob)
+        transcriptRef.current = finalTranscript
+        setTranscript(finalTranscript)
+        usedServerTranscription = true
+      } catch {
+        transcriptionWarning = '服务器转写暂不可用，本次已保留录音。'
+      }
+    }
+
+    const evaluated = evaluateAttempt(question, finalTranscript, durationSeconds)
+    const result = usedServerTranscription ? { ...evaluated, evaluationMethod: 'server-transcription' as const } : evaluated
     setAttemptResult(result)
     navigate('feedback')
-    setSaveStatus('正在保存本句训练记录…')
+    setSaveStatus(transcriptionWarning || '正在保存本句训练记录…')
     try {
       const stored = await saveAttempt(question, result, audioBlob)
-      setSaveStatus(stored.mode === 'database' ? stored.warning || '本句练习记录和录音已保存到数据库' : '本句记录已保存在此设备')
+      const savedMessage = stored.mode === 'database' ? stored.warning || '本句练习记录和录音已保存到数据库' : '本句记录已保存在此设备'
+      setSaveStatus(transcriptionWarning ? `${transcriptionWarning} ${savedMessage}` : savedMessage)
     } catch (error) {
       setSaveStatus(`保存失败：${messageFromError(error)}`)
+    } finally {
+      setTranscribing(false)
     }
   }
 
@@ -277,7 +300,7 @@ function App() {
               <ModeProgress mode={practiceMode} />
               {practiceMode === 'capture' && <><div className="practice-title"><p className="eyebrow">先理解</p><h1>听到了哪些关键信息？</h1><p>先听懂，再组织和复述。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} onPlay={playPrompt} /><div className="key-grid">{currentSentence.keyOptions.map((option) => { const value = `${option.label}:${option.value}`; return <button key={value} className={selectedKeys.includes(value) ? 'selected' : ''} onClick={() => setSelectedKeys((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])}><small>{option.label}</small>{option.value}</button> })}</div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={selectedKeys.length < 2} onClick={checkCapture}>进入句子拼图</button></>}
               {practiceMode === 'puzzle' && <><div className="practice-title"><p className="eyebrow">再组织</p><h1>按英语语序拼出句子</h1><p>先找主干，再补充时间、地点或条件。</p></div><div className="puzzle-section"><strong>你的句子</strong><div className="answer-bank">{puzzleAnswer.length ? puzzleAnswer.map((chunk, index) => <button key={`${chunk}-${index}`} onClick={() => setPuzzleAnswer((current) => current.filter((_, itemIndex) => itemIndex !== index))}>{chunk}</button>) : <span>点击下方语块…</span>}</div></div><div className="puzzle-section"><strong>语块</strong><div className="word-bank">{[...currentSentence.chunks].reverse().map((chunk) => <button key={chunk} disabled={puzzleAnswer.includes(chunk)} onClick={() => setPuzzleAnswer((current) => [...current, chunk])}>{chunk}</button>)}</div></div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={puzzleAnswer.length !== currentSentence.chunks.length} onClick={checkPuzzle}>进入精准复述</button></>}
-              {practiceMode === 'repeat' && <><div className="practice-title"><p className="eyebrow">最后输出</p><h1>脱离文字，完整复述</h1><p>按考试节奏只说一次，限时 {currentSentence.durationSeconds} 秒。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} canReveal showPrompt={showPrompt} onTogglePrompt={() => setShowPrompt((visible) => !visible)} onPlay={playPrompt} /><div className="record-zone"><button className={`record-button ${recording ? 'recording' : ''}`} onClick={toggleRecording} aria-label={recording ? '停止录音' : '开始录音'}><Mic /></button><p>{recording ? '正在录音，再次点击停止' : recorded ? '录音完成，可以查看本句反馈' : '听完后点击录音'}</p></div>{transcript && <div className="transcript-preview"><strong>实时识别</strong><p>{transcript}</p></div>}{saveStatus && <div className="notice" role="status">{saveStatus}</div>}{recorded && <button className="primary-button" onClick={finishAttempt}>查看本句反馈</button>}</>}
+              {practiceMode === 'repeat' && <><div className="practice-title"><p className="eyebrow">最后输出</p><h1>脱离文字，完整复述</h1><p>按考试节奏只说一次，限时 {currentSentence.durationSeconds} 秒。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} canReveal showPrompt={showPrompt} onTogglePrompt={() => setShowPrompt((visible) => !visible)} onPlay={playPrompt} /><div className="record-zone"><button className={`record-button ${recording ? 'recording' : ''}`} onClick={toggleRecording} aria-label={recording ? '停止录音' : '开始录音'}><Mic /></button><p>{recording ? '正在录音，再次点击停止' : recorded ? '录音完成，可以查看本句反馈' : '听完后点击录音'}</p></div>{transcript && <div className="transcript-preview"><strong>实时识别</strong><p>{transcript}</p></div>}{saveStatus && <div className="notice" role="status">{saveStatus}</div>}{recorded && <button className="primary-button" disabled={transcribing} onClick={finishAttempt}>{transcribing ? '正在识别录音…' : '查看本句反馈'}</button>}</>}
             </section>
           )}
 

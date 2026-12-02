@@ -10,6 +10,7 @@
 - 演示版即时反馈与重录流程
 - 五阶段成长路线和周进步报告
 - Supabase 数据库、匿名登录与录音存储接口
+- 微信等内置浏览器通过 Supabase Edge Function 调用阿里云百炼语音识别
 - GitHub Pages 自动构建和部署工作流
 
 > 当前评分为产品交互演示，不是 ETS 官方评分。仓库只包含原创仿真题。
@@ -31,6 +32,17 @@ npm run dev
 3. 在 Authentication 中启用 Anonymous Sign-Ins。
 4. 将项目 URL 和 public anon key 写入 `.env.local`。
 5. 不要把 service role key 放在网页或 GitHub 仓库中。
+
+### 部署语音转写函数
+
+1. 在阿里云百炼创建中国（北京）地域的 API Key，并获取对应的 Workspace ID。
+2. 在 Supabase 项目的 Edge Functions Secrets 中添加：
+   - `DASHSCOPE_API_KEY`
+   - `DASHSCOPE_WORKSPACE_ID`
+3. 部署 `supabase/functions/transcribe-audio`。
+4. 网页会使用匿名 Supabase 会话调用函数；函数内部也会再次校验当前用户会话。
+
+阿里云 API Key 只能保存在 Supabase Secrets 中，不要添加到 `.env.local`、GitHub Pages 或前端构建变量。标准答案不会作为识别提示词发送，避免转写结果被答案污染。
 
 ## GitHub Pages
 

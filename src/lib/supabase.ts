@@ -16,6 +16,25 @@ async function ensureSession() {
   return anonymous.session
 }
 
+export async function transcribeRecording(audioBlob: Blob) {
+  if (!supabase) throw new Error('服务端转写需要连接 Supabase')
+  const session = await ensureSession()
+  if (!session) throw new Error('无法创建匿名学习会话')
+
+  const rawType = audioBlob.type.toLowerCase()
+  const extension = rawType.startsWith('audio/mp4') ? 'm4a' : rawType.startsWith('audio/mpeg') ? 'mp3' : 'webm'
+  const formData = new FormData()
+  formData.append('file', audioBlob, `recording.${extension}`)
+
+  const { data, error } = await supabase.functions.invoke<{ transcript?: string }>('transcribe-audio', {
+    body: formData,
+  })
+  if (error) throw error
+  const transcript = data?.transcript?.trim()
+  if (!transcript) throw new Error('转写服务没有返回识别文本')
+  return transcript
+}
+
 export async function saveAttempt(
   question: Question,
   result: AttemptResult,
@@ -43,7 +62,7 @@ export async function saveAttempt(
     duration_seconds: result.durationSeconds,
     evaluation_method: result.evaluationMethod,
     recording_path: null,
-    scoring_version: 'browser-speech-v1',
+    scoring_version: result.evaluationMethod === 'server-transcription' ? 'aliyun-qwen-audio-3.1-asr-flash-v1' : 'browser-speech-v1',
   }).select('id').single()
   if (error) throw error
 

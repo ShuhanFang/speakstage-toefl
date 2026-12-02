@@ -37,5 +37,5 @@ export interface AttemptResult {
   missedPhrase?: string
   transcript?: string
   durationSeconds: number
-  evaluationMethod: 'speech-recognition' | 'recording-only'
+  evaluationMethod: 'speech-recognition' | 'server-transcription' | 'recording-only'
 }
