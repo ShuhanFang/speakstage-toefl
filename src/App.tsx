@@ -28,7 +28,27 @@ interface SpeechRecognitionEvent {
 }
 
 type SpeechRecognizerConstructor = new () => SpeechRecognizer
-const dailySet = questions.find((question) => question.availableForPractice) ?? questions[0]
+const practiceSets = questions.filter((question) => question.availableForPractice && question.sentences?.length)
+const rotationStart = new Date(2026, 11, 3).getTime()
+
+function rotatedSet(dayOffset = 0) {
+  const dayNumber = Math.floor((new Date().setHours(0, 0, 0, 0) - rotationStart) / 86400000) + dayOffset
+  const index = ((dayNumber % practiceSets.length) + practiceSets.length) % practiceSets.length
+  return practiceSets[index] ?? questions[0]
+}
+
+const dailySet = rotatedSet()
+const tomorrowSet = rotatedSet(1)
+const todayId = new Date().toLocaleDateString('en-CA')
+const dailyProgressKey = `daily:${todayId}:${dailySet.id}`
+
+function readProgress() {
+  try { return JSON.parse(localStorage.getItem('speakstage_set_progress') ?? '{}') as Record<string, number> } catch { return {} }
+}
+
+function readUnlocked() {
+  try { return JSON.parse(localStorage.getItem('speakstage_unlocked_sets') ?? '[]') as string[] } catch { return [] }
+}
 
 function speechRecognizerConstructor() {
   const speechWindow = window as Window & { SpeechRecognition?: SpeechRecognizerConstructor; webkitSpeechRecognition?: SpeechRecognizerConstructor }
@@ -62,6 +82,9 @@ function App() {
   const [transcribing, setTranscribing] = useState(false)
   const [attemptResult, setAttemptResult] = useState<AttemptResult | null>(null)
   const [saveStatus, setSaveStatus] = useState('')
+  const [progressBySet, setProgressBySet] = useState<Record<string, number>>(() => readProgress())
+  const [unlockedSetIds, setUnlockedSetIds] = useState<string[]>(() => Array.from(new Set([dailySet.id, ...readUnlocked(), ...Object.keys(readProgress()).filter((id) => practiceSets.some((set) => set.id === id))])))
+  const [dailySession, setDailySession] = useState(true)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const speechRecognizer = useRef<SpeechRecognizer | null>(null)
   const transcriptRef = useRef('')
@@ -71,13 +94,18 @@ function App() {
   const filteredQuestions = useMemo(() => questions.filter((question) => sourceFilter === 'all' || question.source === sourceFilter), [sourceFilter])
   const sentences = selectedSet.sentences ?? []
   const currentSentence = sentences[Math.min(sentenceIndex, Math.max(sentences.length - 1, 0))]
-  const completedSentences = Math.min(sentenceIndex, dailySet.sentences?.length ?? 7)
+  const dailyTotal = dailySet.sentences?.length ?? 0
+  const completedSentences = Math.min(progressBySet[dailyProgressKey] ?? 0, dailyTotal)
 
   useEffect(() => {
     const savedScreen = localStorage.getItem('speakstage_screen') as Screen | null
-    const savedSentence = Number(localStorage.getItem('speakstage_daily_sentence') ?? 0)
+    const legacySentence = Number(localStorage.getItem('speakstage_daily_sentence') ?? 0)
     if (savedScreen && ['home', 'library', 'stage', 'report'].includes(savedScreen)) setScreen(savedScreen)
-    if (Number.isInteger(savedSentence) && savedSentence >= 0) setSentenceIndex(Math.min(savedSentence, dailySet.sentences?.length ?? 0))
+    if (Number.isInteger(legacySentence) && legacySentence > 0 && progressBySet['sim-lr-campus-services'] == null) {
+      const migrated = { ...progressBySet, 'sim-lr-campus-services': Math.min(legacySentence, 7) }
+      setProgressBySet(migrated)
+      localStorage.setItem('speakstage_set_progress', JSON.stringify(migrated))
+    }
   }, [])
 
   function navigate(next: Screen) {
@@ -102,21 +130,38 @@ function App() {
     setSaveStatus('')
   }
 
-  function openPractice(question: Question, startAt = 0) {
+  function openPractice(question: Question, startAt = 0, asDailySession = false) {
     if (!question.sentences?.length) return
+    if (!unlockedSetIds.includes(question.id)) unlockQuestion(question.id)
     setSelectedSet(question)
+    setDailySession(asDailySession)
     setSentenceIndex(startAt)
     resetSentence()
     navigate('practice')
   }
 
   function continueDailyPractice() {
-    if (sentenceIndex >= (dailySet.sentences?.length ?? 0)) {
+    if (completedSentences >= dailyTotal) {
       setSelectedSet(dailySet)
+      setDailySession(true)
       navigate('summary')
       return
     }
-    openPractice(dailySet, sentenceIndex)
+    openPractice(dailySet, completedSentences, true)
+  }
+
+  function unlockQuestion(questionId: string) {
+    setUnlockedSetIds((current) => {
+      const next = Array.from(new Set([...current, questionId]))
+      localStorage.setItem('speakstage_unlocked_sets', JSON.stringify(next))
+      return next
+    })
+  }
+
+  function startLibrarySet(question: Question) {
+    const total = question.sentences?.length ?? 0
+    const progress = Math.min(progressBySet[question.id] ?? 0, total)
+    openPractice(question, progress >= total ? 0 : progress, false)
   }
 
   function playPrompt() {
@@ -248,7 +293,16 @@ function App() {
   function nextSentence() {
     const next = sentenceIndex + 1
     setSentenceIndex(next)
-    if (selectedSet.id === dailySet.id) localStorage.setItem('speakstage_daily_sentence', String(next))
+    setProgressBySet((current) => {
+      const progressKey = dailySession ? dailyProgressKey : selectedSet.id
+      const updated = {
+        ...current,
+        [progressKey]: Math.max(current[progressKey] ?? 0, next),
+        [selectedSet.id]: Math.max(current[selectedSet.id] ?? 0, next),
+      }
+      localStorage.setItem('speakstage_set_progress', JSON.stringify(updated))
+      return updated
+    })
     if (next >= sentences.length) {
       navigate('summary')
       return
@@ -257,12 +311,18 @@ function App() {
     navigate('practice')
   }
 
-  function restartDailySet() {
-    localStorage.setItem('speakstage_daily_sentence', '0')
-    openPractice(dailySet, 0)
+  function restartCurrentSet() {
+    setProgressBySet((current) => {
+      const progressKey = dailySession ? dailyProgressKey : selectedSet.id
+      const updated = { ...current, [progressKey]: 0 }
+      localStorage.setItem('speakstage_set_progress', JSON.stringify(updated))
+      return updated
+    })
+    openPractice(selectedSet, 0, dailySession)
   }
 
   const activeNav = screen === 'library' ? 'library' : screen === 'stage' ? 'stage' : screen === 'report' ? 'report' : 'home'
+  const tomorrowUnlocked = unlockedSetIds.includes(tomorrowSet.id)
 
   return (
     <div className="app-shell">
@@ -274,19 +334,20 @@ function App() {
           {screen === 'home' && (
             <section className="screen">
               <div className="title-row"><div><p className="eyebrow">今日训练</p><h1>完成一组 Listen and Repeat</h1></div><button className="icon-button" aria-label="个人资料"><CircleUserRound /></button></div>
-              <article className="stage-card"><div className="stage-card__top"><div><span>当前阶段 1 / 5</span><h2>准确复述</h2></div><b>{completedSentences} / 7 句</b></div><div className="progress"><span style={{ width: `${completedSentences / 7 * 100}%` }} /></div><div className="progress-copy"><span>完成整组后生成训练总结</span><span>{Math.round(completedSentences / 7 * 100)}%</span></div></article>
-              <article className="task-card"><div className="card-heading"><h2>校园学生服务中心</h2><span>原创仿真题</span></div><p className="task-description">一个校园情境，共 7 句话，难度逐句递增。</p><SentenceProgress count={completedSentences} total={7} /><div className="training-steps"><span><ScanSearch />信息捕手</span><span><Blocks />句子拼图</span><span><Mic />精准复述</span></div><button className="primary-button" onClick={continueDailyPractice}><Play />{completedSentences === 0 ? '开始第 1 句' : completedSentences >= 7 ? '查看整组总结' : `继续第 ${completedSentences + 1} 句`}</button></article>
-              <button className="insight-row" onClick={() => navigate('report')}><span className="insight-icon"><TrendingUp /></span><span><strong>真实进步趋势</strong><small>按“组 → 句 → 训练环节”记录</small></span><b>{completedSentences}/7</b></button>
+              <article className="stage-card"><div className="stage-card__top"><div><span>当前阶段 1 / 5</span><h2>准确复述</h2></div><b>{completedSentences} / {dailyTotal} 句</b></div><div className="progress"><span style={{ width: `${dailyTotal ? completedSentences / dailyTotal * 100 : 0}%` }} /></div><div className="progress-copy"><span>完成整组后生成训练总结</span><span>{dailyTotal ? Math.round(completedSentences / dailyTotal * 100) : 0}%</span></div></article>
+              <article className="task-card"><div className="card-heading"><h2>{dailySet.title}</h2><span>今日新题</span></div><p className="task-description">{dailySet.description}</p><SentenceProgress count={completedSentences} total={dailyTotal} /><div className="training-steps"><span><ScanSearch />信息捕手</span><span><Blocks />句子拼图</span><span><Mic />精准复述</span></div><button className="primary-button" onClick={continueDailyPractice}><Play />{completedSentences === 0 ? '开始第 1 句' : completedSentences >= dailyTotal ? '查看整组总结' : `继续第 ${completedSentences + 1} 句`}</button></article>
+              <article className="tomorrow-card"><div><span>明日题目 · 每天自动更新</span><strong>{tomorrowSet.title}</strong><p>{tomorrowUnlocked ? '已经提前解锁，可随时去题库练习。' : '不想等到明天？可以现在提前解锁。'}</p></div><button onClick={() => { if (!tomorrowUnlocked) unlockQuestion(tomorrowSet.id); navigate('library') }}>{tomorrowUnlocked ? '去题库练习' : '提前解锁'}</button></article>
+              <button className="insight-row" onClick={() => navigate('report')}><span className="insight-icon"><TrendingUp /></span><span><strong>真实进步趋势</strong><small>新题与复练记录分别保存</small></span><b>{completedSentences}/{dailyTotal}</b></button>
             </section>
           )}
 
           {screen === 'library' && (
             <section className="screen">
-              <p className="eyebrow">训练内容</p><h1>题库</h1><p className="lead">官方公开材料和原创仿真题分开标注。完整可练内容只使用已授权或原创题目。</p>
+              <p className="eyebrow">新题与复练</p><h1>题库</h1><p className="lead">今日任务每天轮换；可以提前解锁新题，也可以继续或重新练习已经做过的题。</p>
               <div className="source-tabs" role="tablist" aria-label="题目来源">{([['all', '全部'], ['official_licensed', '授权真题'], ['official_public', '官方公开'], ['simulated', '仿真题']] as const).map(([value, label]) => <button key={value} className={sourceFilter === value ? 'active' : ''} onClick={() => setSourceFilter(value)}>{label}</button>)}</div>
               <div className="format-note"><AudioLines /><div><strong>当前 Listen and Repeat 结构</strong><p>一个情境连续 7 句话，每句话限时约 8–12 秒。</p></div></div>
               <div className="question-list">{filteredQuestions.map((question) => question.availableForPractice ? (
-                <button className="question-card" key={question.id} onClick={() => openPractice(question)}><div><span className={`source-badge ${question.source}`}>{sourceLabels[question.source]}</span><span className="difficulty">{question.difficulty}</span></div><strong>{question.title}</strong><p>{question.description}</p><small><Clock3 />{question.sentences?.length ?? 0} 句话 · 约 8 分钟</small></button>
+                <article className={`question-card ${unlockedSetIds.includes(question.id) ? '' : 'locked-card'}`} key={question.id}><div className="question-card__badges"><div><span className={`source-badge ${question.source}`}>{sourceLabels[question.source]}</span><span className="difficulty">{question.difficulty}</span></div>{question.id === dailySet.id && <span className="today-badge">今日</span>}</div><strong>{question.title}</strong><p>{question.description}</p><small><Clock3 />{question.sentences?.length ?? 0} 句话 · 约 8 分钟</small>{unlockedSetIds.includes(question.id) ? <button className="library-action" onClick={() => startLibrarySet(question)}>{(progressBySet[question.id] ?? 0) >= (question.sentences?.length ?? 0) ? '重新练习' : (progressBySet[question.id] ?? 0) > 0 ? `继续第 ${(progressBySet[question.id] ?? 0) + 1} 句` : '开始练习'}</button> : <button className="library-action unlock" onClick={() => unlockQuestion(question.id)}>提前解锁</button>}</article>
               ) : (
                 <article className="question-card official-card" key={question.id}><div><span className={`source-badge ${question.source}`}>{sourceLabels[question.source]}</span><span className="difficulty">ETS</span></div><strong>{question.title}</strong><p>{question.description}</p><a href={question.officialUrl} target="_blank" rel="noreferrer">查看 ETS 官方材料 <ExternalLink /></a></article>
               ))}</div>
@@ -295,7 +356,7 @@ function App() {
 
           {screen === 'practice' && currentSentence && (
             <section className="screen">
-              <div className="practice-header"><button className="icon-button" onClick={() => navigate('home')} aria-label="返回今日"><ChevronLeft /></button><span>Listen and Repeat · 句 {sentenceIndex + 1} / {sentences.length}</span><span className={`source-badge ${selectedSet.source}`}>{sourceLabels[selectedSet.source]}</span></div>
+              <div className="practice-header"><button className="icon-button" onClick={() => navigate(dailySession ? 'home' : 'library')} aria-label="返回"><ChevronLeft /></button><span>Listen and Repeat · 句 {sentenceIndex + 1} / {sentences.length}</span><span className={`source-badge ${selectedSet.source}`}>{sourceLabels[selectedSet.source]}</span></div>
               <SentenceProgress count={sentenceIndex} total={sentences.length} />
               <ModeProgress mode={practiceMode} />
               {practiceMode === 'capture' && <><div className="practice-title"><p className="eyebrow">先理解</p><h1>听到了哪些关键信息？</h1><p>先听懂，再组织和复述。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} onPlay={playPrompt} /><div className="key-grid">{currentSentence.keyOptions.map((option) => { const value = `${option.label}:${option.value}`; return <button key={value} className={selectedKeys.includes(value) ? 'selected' : ''} onClick={() => setSelectedKeys((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])}><small>{option.label}</small>{option.value}</button> })}</div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={selectedKeys.length < 2} onClick={checkCapture}>进入句子拼图</button></>}
@@ -305,10 +366,10 @@ function App() {
           )}
 
           {screen === 'feedback' && currentSentence && (
-            <section className="screen"><div className="practice-header"><button className="icon-button" onClick={() => navigate('practice')} aria-label="返回"><ChevronLeft /></button><span>第 {sentenceIndex + 1} 句反馈</span><button className="icon-button" aria-label="收藏"><Bookmark /></button></div><SentenceProgress count={sentenceIndex + 1} total={sentences.length} /><div className={`score-ring ${attemptResult?.score == null ? 'unscored' : ''}`} style={attemptResult?.score == null ? undefined : { background: `conic-gradient(#17633a 0 ${attemptResult.score}%, #e4e9e5 ${attemptResult.score}% 100%)` }}><div><strong>{attemptResult?.score ?? '—'}</strong><span>{attemptResult?.score == null ? '未生成分数' : '文本匹配度'}</span></div></div><div className="feedback-title"><h1>本句话训练完成</h1><p>对照原句和复述，马上明确下一遍怎么改</p></div>{saveStatus && <div className={`notice ${saveStatus.includes('已保存') ? 'success' : ''}`} role="status">{saveStatus}</div>}<FeedbackComparison sentence={currentSentence} result={attemptResult} /><div className="remaining-note"><strong>{sentenceIndex === sentences.length - 1 ? '本组最后一句已完成' : `本组还剩 ${sentences.length - sentenceIndex - 1} 句`}</strong><p>后面的句子会逐步变长，限时从 8 秒增加到 12 秒。</p></div><div className="two-actions"><button className="secondary-button" onClick={retrySentence}><RotateCcw />再练本句</button><button className="primary-button" onClick={nextSentence}>{sentenceIndex === sentences.length - 1 ? '查看整组总结' : `下一句 ${sentenceIndex + 2} / ${sentences.length}`}</button></div><button className="quiet-button" onClick={() => navigate('home')}>结束训练，稍后继续</button><p className="demo-disclaimer">反馈来自本次语音识别文本与可解释规则，不代表 ETS 官方评分。</p></section>
+            <section className="screen"><div className="practice-header"><button className="icon-button" onClick={() => navigate('practice')} aria-label="返回"><ChevronLeft /></button><span>第 {sentenceIndex + 1} 句反馈</span><button className="icon-button" aria-label="收藏"><Bookmark /></button></div><SentenceProgress count={sentenceIndex + 1} total={sentences.length} /><div className={`score-ring ${attemptResult?.score == null ? 'unscored' : ''}`} style={attemptResult?.score == null ? undefined : { background: `conic-gradient(#17633a 0 ${attemptResult.score}%, #e4e9e5 ${attemptResult.score}% 100%)` }}><div><strong>{attemptResult?.score ?? '—'}</strong><span>{attemptResult?.score == null ? '未生成分数' : '文本匹配度'}</span></div></div><div className="feedback-title"><h1>本句话训练完成</h1><p>对照原句和复述，马上明确下一遍怎么改</p></div>{saveStatus && <div className={`notice ${saveStatus.includes('已保存') ? 'success' : ''}`} role="status">{saveStatus}</div>}<FeedbackComparison sentence={currentSentence} result={attemptResult} /><div className="remaining-note"><strong>{sentenceIndex === sentences.length - 1 ? '本组最后一句已完成' : `本组还剩 ${sentences.length - sentenceIndex - 1} 句`}</strong><p>后面的句子会逐步变长，限时从 8 秒增加到 12 秒。</p></div><div className="two-actions"><button className="secondary-button" onClick={retrySentence}><RotateCcw />再练本句</button><button className="primary-button" onClick={nextSentence}>{sentenceIndex === sentences.length - 1 ? '查看整组总结' : `下一句 ${sentenceIndex + 2} / ${sentences.length}`}</button></div><button className="quiet-button" onClick={() => navigate(dailySession ? 'home' : 'library')}>结束训练，稍后继续</button><p className="demo-disclaimer">反馈来自本次语音识别文本与可解释规则，不代表 ETS 官方评分。</p></section>
           )}
 
-          {screen === 'summary' && <section className="screen summary-screen"><div className="summary-icon"><Trophy /></div><p className="eyebrow">Listen and Repeat 完成</p><h1>7 句话全部完成</h1><p className="lead">三种玩法服务于每一句，整组完成后才计为一次 Listen and Repeat 任务。</p><article className="feedback-card summary-card"><div><span>完成内容</span><strong>1 个情境 · 7 句话</strong></div><div><span>训练环节</span><strong>听辨 · 语序 · 精准复述</strong></div><div><span>下一步</span><strong>继续练习 10–12 秒长句</strong></div></article><button className="primary-button" onClick={() => navigate('home')}>完成今日任务</button><button className="secondary-button full" onClick={restartDailySet}>重新练习本组</button></section>}
+          {screen === 'summary' && <section className="screen summary-screen"><div className="summary-icon"><Trophy /></div><p className="eyebrow">Listen and Repeat 完成</p><h1>{selectedSet.title}全部完成</h1><p className="lead">三种玩法服务于每一句，新题和复练成绩都会分别保留。</p><article className="feedback-card summary-card"><div><span>完成内容</span><strong>1 个情境 · {sentences.length} 句话</strong></div><div><span>训练环节</span><strong>听辨 · 语序 · 精准复述</strong></div><div><span>下一步</span><strong>{dailySession ? '可以提前解锁明日新题，也可以复练旧题' : '返回题库继续新题或选择其他旧题复练'}</strong></div></article><button className="primary-button" onClick={() => navigate(dailySession ? 'home' : 'library')}>{dailySession ? '完成今日任务' : '返回题库'}</button><button className="secondary-button full" onClick={restartCurrentSet}>重新练习本组</button></section>}
 
           {screen === 'stage' && <section className="screen"><p className="eyebrow">你的成长路线</p><h1>阶段 1 · 准确复述</h1><p className="lead">当前只确定阶段 1 的训练组合；后续阶段根据你的要求逐步补充。</p><div className="milestones"><Milestone current icon={<AudioLines />} title="阶段 1 · 准确复述" text="目标：听懂关键信息、还原语序并完整复述。当前组合：信息捕手 + 句子拼图 + 精准复述。" /><Milestone icon={<Target />} title="阶段 2 · 流畅启动" text="目标：听到任务后快速开口，减少无意义停顿。训练组合待确认。" /><Milestone icon={<Layers3 />} title="阶段 3 · 信息组织" text="目标：形成清晰的观点、理由和例子结构。训练组合待确认。" /><Milestone icon={<Mic />} title="阶段 4 · 完整表达" text="目标：在限定时间内持续、连贯并使用具体细节。训练组合待确认。" /><Milestone icon={<Flag />} title="阶段 5 · 考试稳定" text="目标：在完整口语任务中稳定达到目标表现。训练组合待确认。" /></div></section>}
 
