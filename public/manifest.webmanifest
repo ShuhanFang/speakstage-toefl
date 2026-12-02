@@ -1,0 +1,12 @@
+{
+  "name": "SpeakStage 托福口语教练",
+  "short_name": "SpeakStage",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f8f5",
+  "theme_color": "#17633a",
+  "description": "通过诊断、专项训练、复练和阶段测评持续提升托福口语。",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
