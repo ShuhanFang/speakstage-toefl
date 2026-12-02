@@ -282,7 +282,7 @@ function App() {
           )}
 
           {screen === 'feedback' && currentSentence && (
-            <section className="screen"><div className="practice-header"><button className="icon-button" onClick={() => navigate('practice')} aria-label="返回"><ChevronLeft /></button><span>第 {sentenceIndex + 1} 句反馈</span><button className="icon-button" aria-label="收藏"><Bookmark /></button></div><SentenceProgress count={sentenceIndex + 1} total={sentences.length} /><div className={`score-ring ${attemptResult?.score == null ? 'unscored' : ''}`} style={attemptResult?.score == null ? undefined : { background: `conic-gradient(#17633a 0 ${attemptResult.score}%, #e4e9e5 ${attemptResult.score}% 100%)` }}><div><strong>{attemptResult?.score ?? '—'}</strong><span>{attemptResult?.score == null ? '未生成分数' : '文本匹配度'}</span></div></div><div className="feedback-title"><h1>本句话训练完成</h1><p>信息捕手、句子拼图和精准复述已形成闭环</p></div>{saveStatus && <div className={`notice ${saveStatus.includes('已保存') ? 'success' : ''}`} role="status">{saveStatus}</div>}<article className="feedback-card"><h2><ScanText />真实识别结果</h2><p className="sentence">{attemptResult?.transcript || '当前浏览器没有提供识别文本，录音仍会单独保存。'}</p><p>{attemptResult?.feedback || '正在生成反馈…'}</p></article><div className="remaining-note"><strong>{sentenceIndex === sentences.length - 1 ? '本组最后一句已完成' : `本组还剩 ${sentences.length - sentenceIndex - 1} 句`}</strong><p>后面的句子会逐步变长，限时从 8 秒增加到 12 秒。</p></div><div className="two-actions"><button className="secondary-button" onClick={retrySentence}><RotateCcw />再练本句</button><button className="primary-button" onClick={nextSentence}>{sentenceIndex === sentences.length - 1 ? '查看整组总结' : `下一句 ${sentenceIndex + 2} / ${sentences.length}`}</button></div><button className="quiet-button" onClick={() => navigate('home')}>结束训练，稍后继续</button><p className="demo-disclaimer">反馈来自本次语音识别文本与可解释规则，不代表 ETS 官方评分。</p></section>
+            <section className="screen"><div className="practice-header"><button className="icon-button" onClick={() => navigate('practice')} aria-label="返回"><ChevronLeft /></button><span>第 {sentenceIndex + 1} 句反馈</span><button className="icon-button" aria-label="收藏"><Bookmark /></button></div><SentenceProgress count={sentenceIndex + 1} total={sentences.length} /><div className={`score-ring ${attemptResult?.score == null ? 'unscored' : ''}`} style={attemptResult?.score == null ? undefined : { background: `conic-gradient(#17633a 0 ${attemptResult.score}%, #e4e9e5 ${attemptResult.score}% 100%)` }}><div><strong>{attemptResult?.score ?? '—'}</strong><span>{attemptResult?.score == null ? '未生成分数' : '文本匹配度'}</span></div></div><div className="feedback-title"><h1>本句话训练完成</h1><p>对照原句和复述，马上明确下一遍怎么改</p></div>{saveStatus && <div className={`notice ${saveStatus.includes('已保存') ? 'success' : ''}`} role="status">{saveStatus}</div>}<FeedbackComparison sentence={currentSentence} result={attemptResult} /><div className="remaining-note"><strong>{sentenceIndex === sentences.length - 1 ? '本组最后一句已完成' : `本组还剩 ${sentences.length - sentenceIndex - 1} 句`}</strong><p>后面的句子会逐步变长，限时从 8 秒增加到 12 秒。</p></div><div className="two-actions"><button className="secondary-button" onClick={retrySentence}><RotateCcw />再练本句</button><button className="primary-button" onClick={nextSentence}>{sentenceIndex === sentences.length - 1 ? '查看整组总结' : `下一句 ${sentenceIndex + 2} / ${sentences.length}`}</button></div><button className="quiet-button" onClick={() => navigate('home')}>结束训练，稍后继续</button><p className="demo-disclaimer">反馈来自本次语音识别文本与可解释规则，不代表 ETS 官方评分。</p></section>
           )}
 
           {screen === 'summary' && <section className="screen summary-screen"><div className="summary-icon"><Trophy /></div><p className="eyebrow">Listen and Repeat 完成</p><h1>7 句话全部完成</h1><p className="lead">三种玩法服务于每一句，整组完成后才计为一次 Listen and Repeat 任务。</p><article className="feedback-card summary-card"><div><span>完成内容</span><strong>1 个情境 · 7 句话</strong></div><div><span>训练环节</span><strong>听辨 · 语序 · 精准复述</strong></div><div><span>下一步</span><strong>继续练习 10–12 秒长句</strong></div></article><button className="primary-button" onClick={() => navigate('home')}>完成今日任务</button><button className="secondary-button full" onClick={restartDailySet}>重新练习本组</button></section>}
@@ -301,6 +301,34 @@ function App() {
 
 function SentenceProgress({ count, total }: { count: number; total: number }) {
   return <div className="sentence-progress" aria-label={`已完成 ${count} / ${total} 句`}>{Array.from({ length: total }, (_, index) => <span key={index} className={index < count ? 'done' : ''} />)}</div>
+}
+
+function FeedbackComparison({ sentence, result }: { sentence: ListenRepeatSentence; result: AttemptResult | null }) {
+  const advice = getFeedbackAdvice(sentence, result)
+  return <div className="feedback-comparison">
+    <article className="feedback-detail original">
+      <div className="feedback-detail__label"><ScanText /><span>原句</span></div>
+      <p lang="en">{sentence.prompt}</p>
+    </article>
+    <article className="feedback-detail response">
+      <div className="feedback-detail__label"><Mic /><span>你的复述</span>{result?.accuracy != null && <b>{result.accuracy}% 匹配</b>}</div>
+      <p lang="en" className={!result?.transcript ? 'muted' : ''}>{result?.transcript || '当前浏览器没有返回识别文本，但录音仍已保留。'}</p>
+    </article>
+    <article className="feedback-detail advice">
+      <div className="feedback-detail__label"><Sparkles /><span>本句建议</span></div>
+      <strong>{advice.title}</strong>
+      <p>{advice.detail}</p>
+      {result?.durationSeconds ? <small>本次用时 {result.durationSeconds.toFixed(1)} 秒 · 目标 {sentence.durationSeconds} 秒内</small> : null}
+    </article>
+  </div>
+}
+
+function getFeedbackAdvice(sentence: ListenRepeatSentence, result: AttemptResult | null) {
+  if (!result) return { title: '正在分析这次复述', detail: '反馈生成后，会指出最值得优先调整的一点。' }
+  if (!result.transcript) return { title: '先获得一份可对照的转写', detail: '当前浏览器没有返回识别文本。可以先听自己的录音，再练一次；使用支持英文语音识别的浏览器会得到更具体的逐词反馈。' }
+  if (result.missedPhrase) return { title: `优先补全“${result.missedPhrase}”`, detail: `先把原句按语块慢速说一遍，再隐藏原文完整复述；这一遍只关注缺失内容和正确语序，控制在 ${sentence.durationSeconds} 秒内。` }
+  if ((result.accuracy ?? 0) >= 90) return { title: '内容已经很完整', detail: `下一遍保持关键词和语序不变，减少停顿并尝试一次完成，仍控制在 ${sentence.durationSeconds} 秒内。` }
+  return { title: '先稳定语序，再追求速度', detail: `按页面中的语块顺序慢速复述一次，再隐藏原文完成整句；暂时不用加速，目标是让每个信息点都出现。` }
 }
 
 function ModeProgress({ mode }: { mode: PracticeMode }) {

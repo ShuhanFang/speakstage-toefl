@@ -177,6 +177,18 @@ svg { width: 20px; height: 20px; }
 .feedback-card mark { padding: 2px 3px; border-radius: 5px; color: #17633a; background: #dff3e5; }
 .feedback-card del { color: #aa3636; text-decoration-thickness: 2px; }
 .feedback-card > p:last-child { margin: 0; padding-top: 11px; border-top: 1px solid #e2e8e3; color: #68776d; font-size: .8rem; }
+.feedback-comparison { display: grid; gap: 10px; margin-top: 14px; }
+.feedback-detail { padding: 16px; border: 1px solid #dde5de; border-radius: 18px; background: white; }
+.feedback-detail__label { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; color: #526158; font-size: .78rem; font-weight: 750; }
+.feedback-detail__label svg { width: 17px; height: 17px; color: #17633a; }
+.feedback-detail__label b { margin-left: auto; padding: 4px 8px; border-radius: 999px; color: #17633a; background: #dff3e5; font-size: .68rem; }
+.feedback-detail > p { margin: 0; font-size: .94rem; line-height: 1.65; }
+.feedback-detail > p.muted { color: #7b877f; font-style: italic; }
+.feedback-detail.advice { border-color: #e6c7ad; background: #fff8f2; }
+.feedback-detail.advice .feedback-detail__label svg { color: #a44b16; }
+.feedback-detail.advice > strong { display: block; margin-bottom: 6px; color: #843b10; font-size: .92rem; }
+.feedback-detail.advice > p { color: #62584f; font-size: .84rem; }
+.feedback-detail.advice > small { display: block; margin-top: 10px; padding-top: 10px; border-top: 1px solid #edd9c8; color: #7a685b; font-size: .72rem; }
 .two-actions { display: grid; grid-template-columns: .9fr 1.3fr; gap: 9px; margin-top: 12px; }
 .demo-disclaimer { margin: 12px 0 0; color: #7b877f; text-align: center; font-size: .72rem; }
 
@@ -224,13 +236,18 @@ svg { width: 20px; height: 20px; }
   :root { color: #eef5ef; background: #101612; }
   .phone-app { color: #eef5ef; background: #111813; border-color: #2d3a31; }
   .mobile-brand { border-color: #2b382f; }
-  .task-card, .audio-card, .feedback-card, .report-card, .question-card, .milestone > div:last-child, .icon-button { color: #eef5ef; background: #1a241d; border-color: #344138; }
+  .task-card, .audio-card, .feedback-card, .feedback-detail, .report-card, .question-card, .milestone > div:last-child, .icon-button { color: #eef5ef; background: #1a241d; border-color: #344138; }
   .eyebrow, .lead, .focus-row p, .insight-row small, .question-card p, .record-zone p, .feedback-title p, .milestone p { color: #a9b6ac; }
   .secondary-button { color: #e7eee8; background: #222d25; border-color: #3a493f; }
   .prompt-toggle { color: #79d59b; background: #222d25; border-color: #3a493f; }
   .source-tabs button { color: #c2ccc4; background: #1a241d; border-color: #3a493f; }
   .score-ring { background: conic-gradient(#79d59b 0 84%, #29352d 84%); }
   .score-ring::before { background: #111813; }
+  .feedback-detail__label { color: #b8c4bb; }
+  .feedback-detail.advice { background: #2b211a; border-color: #68462f; }
+  .feedback-detail.advice > strong { color: #efb589; }
+  .feedback-detail.advice > p, .feedback-detail.advice > small { color: #c8b8ab; }
+  .feedback-detail.advice > small { border-color: #563d2c; }
   .bottom-nav { background: rgba(24,32,27,.95); border-color: #344138; }
   .bottom-nav button.active { color: #79d59b; background: #173b25; }
   .sentence-progress span { background: #344138; }
