@@ -24,15 +24,43 @@ import {
   Volume2,
 } from 'lucide-react'
 import { questions, sourceLabels } from './data/questions'
+import { evaluateAttempt } from './lib/evaluate'
 import { databaseEnabled, saveAttempt } from './lib/supabase'
 import type { AttemptResult, Question, QuestionSource, Screen } from './types'
 
-const demoResult: AttemptResult = {
-  score: 84,
-  accuracy: 79,
-  improvement: 16,
-  feedback: '下一遍先记住两个意群：时间 after class，加地点 in the main library。',
-  missedPhrase: 'in the main library',
+interface SpeechRecognizer {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onresult: ((event: SpeechRecognitionEvent) => void) | null
+  onerror: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+interface SpeechRecognitionEvent {
+  results: {
+    length: number
+    [index: number]: {
+      length: number
+      [index: number]: { transcript: string }
+    }
+  }
+}
+
+type SpeechRecognizerConstructor = new () => SpeechRecognizer
+
+function speechRecognizerConstructor() {
+  const speechWindow = window as Window & {
+    SpeechRecognition?: SpeechRecognizerConstructor
+    webkitSpeechRecognition?: SpeechRecognizerConstructor
+  }
+  return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition
+}
+
+function messageFromError(error: unknown) {
+  if (error && typeof error === 'object' && 'message' in error) return String(error.message)
+  return '未知错误'
 }
 
 function App() {
@@ -43,9 +71,14 @@ function App() {
   const [recording, setRecording] = useState(false)
   const [recorded, setRecorded] = useState(false)
   const [audioBlob, setAudioBlob] = useState<Blob>()
-  const [retried, setRetried] = useState(false)
+  const [transcript, setTranscript] = useState('')
+  const [durationSeconds, setDurationSeconds] = useState(0)
+  const [attemptResult, setAttemptResult] = useState<AttemptResult | null>(null)
   const [saveStatus, setSaveStatus] = useState('')
   const mediaRecorder = useRef<MediaRecorder | null>(null)
+  const speechRecognizer = useRef<SpeechRecognizer | null>(null)
+  const transcriptRef = useRef('')
+  const recordingStartedAt = useRef(0)
   const chunks = useRef<Blob[]>([])
 
   const filteredQuestions = useMemo(
@@ -68,7 +101,11 @@ function App() {
     setSelectedQuestion(question)
     setPlayed(false)
     setRecorded(false)
-    setRetried(false)
+    setAudioBlob(undefined)
+    setTranscript('')
+    transcriptRef.current = ''
+    setDurationSeconds(0)
+    setAttemptResult(null)
     setSaveStatus('')
     navigate('practice')
   }
@@ -87,6 +124,9 @@ function App() {
   async function toggleRecording() {
     if (recording) {
       mediaRecorder.current?.stop()
+      speechRecognizer.current?.stop()
+      speechRecognizer.current = null
+      setDurationSeconds(Math.max(1, (Date.now() - recordingStartedAt.current) / 1000))
       setRecording(false)
       return
     }
@@ -96,12 +136,40 @@ function App() {
       chunks.current = []
       const recorder = new MediaRecorder(stream)
       mediaRecorder.current = recorder
+      recordingStartedAt.current = Date.now()
       recorder.ondataavailable = (event) => event.data.size && chunks.current.push(event.data)
       recorder.onstop = () => {
         const blob = new Blob(chunks.current, { type: recorder.mimeType || 'audio/webm' })
         setAudioBlob(blob)
         setRecorded(true)
         stream.getTracks().forEach((track) => track.stop())
+      }
+
+      const Recognizer = speechRecognizerConstructor()
+      if (Recognizer) {
+        try {
+          const recognizer = new Recognizer()
+          recognizer.lang = 'en-US'
+          recognizer.continuous = true
+          recognizer.interimResults = true
+          recognizer.onresult = (event) => {
+            let nextTranscript = ''
+            for (let index = 0; index < event.results.length; index += 1) {
+              nextTranscript += `${event.results[index][0]?.transcript ?? ''} `
+            }
+            transcriptRef.current = nextTranscript.trim()
+            setTranscript(transcriptRef.current)
+          }
+          recognizer.onerror = () => {
+            setSaveStatus('录音继续进行，但当前浏览器没有返回语音识别文本；本次将只保存录音。')
+          }
+          recognizer.start()
+          speechRecognizer.current = recognizer
+        } catch {
+          setSaveStatus('录音继续进行，但当前浏览器不支持同步语音转写；本次将只保存录音。')
+        }
+      } else {
+        setSaveStatus('录音继续进行，但当前浏览器不支持同步语音转写；本次将只保存录音。')
       }
       recorder.start()
       setRecording(true)
@@ -111,23 +179,22 @@ function App() {
   }
 
   async function finishAttempt() {
+    const result = evaluateAttempt(selectedQuestion, transcriptRef.current || transcript, durationSeconds)
+    setAttemptResult(result)
     navigate('feedback')
     setSaveStatus('正在保存训练记录…')
     try {
-      const stored = await saveAttempt(selectedQuestion, demoResult, audioBlob)
-      setSaveStatus(stored.mode === 'database' ? '已保存到数据库' : '演示模式：已保存在此设备')
-    } catch {
-      setSaveStatus('保存失败，但本次反馈仍可查看')
+      const stored = await saveAttempt(selectedQuestion, result, audioBlob)
+      setSaveStatus(stored.mode === 'database'
+        ? stored.warning || '练习记录和录音已保存到数据库'
+        : '已保存在此设备')
+    } catch (error) {
+      setSaveStatus(`保存失败：${messageFromError(error)}`)
     }
   }
 
   function retry() {
-    if (!retried) {
-      setRetried(true)
-      setSaveStatus('重录完成：句尾信息掌握度提升到 82%')
-      return
-    }
-    navigate('stage')
+    openPractice(selectedQuestion)
   }
 
   return (
@@ -161,7 +228,7 @@ function App() {
               </article>
 
               <button className="insight-row" onClick={() => navigate('report')}>
-                <span className="insight-icon"><TrendingUp /></span><span><strong>本周复述准确率</strong><small>从 68% 提升到 79%</small></span><b>+11%</b>
+                <span className="insight-icon"><TrendingUp /></span><span><strong>真实进步趋势</strong><small>完成 3 次练习后生成</small></span><b>待积累</b>
               </button>
             </section>
           )}
@@ -209,6 +276,7 @@ function App() {
                 <button className={`record-button ${recording ? 'recording' : ''}`} onClick={toggleRecording} aria-label={recording ? '停止录音' : '开始录音'}><Mic /></button>
                 <p>{recording ? '正在录音，再次点击停止' : recorded ? '录音完成，可以查看反馈' : '听完后点击录音'}</p>
               </div>
+              {transcript && <div className="transcript-preview"><strong>实时识别</strong><p>{transcript}</p></div>}
               {saveStatus && <div className="notice" role="status">{saveStatus}</div>}
               {recorded && <button className="primary-button" onClick={finishAttempt}>查看反馈</button>}
             </section>
@@ -217,16 +285,19 @@ function App() {
           {screen === 'feedback' && (
             <section className="screen">
               <div className="practice-header"><button className="icon-button" onClick={() => navigate('practice')} aria-label="返回"><ChevronLeft /></button><span>本题反馈</span><button className="icon-button" aria-label="收藏"><Bookmark /></button></div>
-              <div className="score-ring"><div><strong>{retried ? 91 : 84}</strong><span>本次表现</span></div></div>
-              <div className="feedback-title"><h1>{retried ? '这次完整保留了句尾信息' : '比第一次更完整'}</h1><p>{retried ? '重录后提高 7 分' : '内容准确率提高了 16%'}</p></div>
-              {saveStatus && <div className={`notice ${retried ? 'success' : ''}`} role="status">{saveStatus}</div>}
+              <div
+                className={`score-ring ${attemptResult?.score == null ? 'unscored' : ''}`}
+                style={attemptResult?.score == null ? undefined : { background: `conic-gradient(#17633a 0 ${attemptResult.score}%, #e4e9e5 ${attemptResult.score}% 100%)` }}
+              ><div><strong>{attemptResult?.score ?? '—'}</strong><span>{attemptResult?.score == null ? '未生成分数' : '文本匹配度'}</span></div></div>
+              <div className="feedback-title"><h1>{attemptResult?.score == null ? '本次回答已记录' : '基于实际识别文本的反馈'}</h1><p>录音时长 {Math.round(attemptResult?.durationSeconds ?? durationSeconds)} 秒</p></div>
+              {saveStatus && <div className={`notice ${saveStatus.includes('已保存') ? 'success' : ''}`} role="status">{saveStatus}</div>}
               <article className="feedback-card">
-                <h2><ScanText />最需要修改的一点</h2>
-                <p className="sentence">The study group will meet <mark>after class</mark> <del>in the main library</del>.</p>
-                <p>{demoResult.feedback}</p>
+                <h2><ScanText />真实识别结果</h2>
+                <p className="sentence">{attemptResult?.transcript || '当前浏览器没有提供语音识别文本，录音仍会单独保存。'}</p>
+                <p>{attemptResult?.feedback || '正在生成反馈…'}</p>
               </article>
-              <div className="two-actions"><button className="secondary-button" onClick={() => navigate('home')}>稍后复练</button><button className="primary-button" onClick={retry}>{retried ? <><Route />查看阶段进度</> : <><RotateCcw />按建议再说一次</>}</button></div>
-              <p className="demo-disclaimer">当前分数用于交互演示，不代表 ETS 官方评分。</p>
+              <div className="two-actions"><button className="secondary-button" onClick={() => navigate('home')}>返回首页</button><button className="primary-button" onClick={retry}><RotateCcw />按建议再说一次</button></div>
+              <p className="demo-disclaimer">反馈来自本次语音识别文本与可解释规则，不代表 ETS 官方评分。</p>
             </section>
           )}
 
@@ -245,15 +316,10 @@ function App() {
 
           {screen === 'report' && (
             <section className="screen">
-              <p className="eyebrow">11 月 25 日—12 月 1 日</p><h1>本周进步报告</h1><p className="lead">你稳定掌握了 2 个能力点，训练开始迁移到新题。</p>
-              <article className="report-card">
-                <h2>真实能力变化</h2>
-                <Metric label="长句复述准确率" value="68% → 79%" width="79%" />
-                <Metric label="句尾信息保留" value="55% → 73%" width="73%" />
-                <Metric label="延迟复测保持率" value="76%" width="76%" />
-              </article>
-              <article className="next-card"><Sparkles /><div><strong>下周训练重点</strong><p>巩固句尾信息，并开始训练中长句的意群切分。预计 6 天后参加阶段测评。</p></div></article>
-              <button className="secondary-button full" onClick={() => navigate('stage')}>查看完整成长路线</button>
+              <p className="eyebrow">基于真实练习记录</p><h1>进步报告</h1><p className="lead">完成至少 3 次练习后，这里会比较同类题目的真实识别结果，不再展示示例增长数字。</p>
+              <div className="empty-state"><TrendingUp /><h2>正在积累你的基线</h2><p>每次练习会保存录音、识别文本、时长和可解释的匹配度。数据足够后再生成趋势。</p></div>
+              <article className="next-card"><Sparkles /><div><strong>现在可以做什么</strong><p>连续完成 3 道“听完复述”题，系统就能开始比较同一能力点的变化。</p></div></article>
+              <button className="secondary-button full" onClick={() => navigate('library')}>去题库练习</button>
             </section>
           )}
 
@@ -284,10 +350,6 @@ function NavButton({ active, icon, label, onClick }: { active: boolean; icon: Re
 
 function Milestone({ done, current, icon, title, text }: { done?: boolean; current?: boolean; icon: React.ReactNode; title: string; text: string }) {
   return <div className={`milestone ${done ? 'done' : ''} ${current ? 'current' : ''}`}><div className="milestone-icon">{icon}</div><div><strong>{title}</strong><p>{text}</p></div></div>
-}
-
-function Metric({ label, value, width }: { label: string; value: string; width: string }) {
-  return <div className="metric"><div><span>{label}</span><strong>{value}</strong></div><div className="metric-bar"><span style={{ width }} /></div></div>
 }
 
 export default App

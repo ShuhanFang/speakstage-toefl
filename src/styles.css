@@ -111,10 +111,14 @@ svg { width: 20px; height: 20px; }
 .record-button.recording { border-radius: 25px; transform: scale(.9); }
 .record-button svg { width: 28px; height: 28px; }
 .record-zone p { margin: 12px 0 0; color: #68776d; font-size: .82rem; }
+.transcript-preview { margin: 0 0 12px; padding: 12px 14px; border: 1px solid #dce4dd; border-radius: 14px; background: white; }
+.transcript-preview strong { color: #17633a; font-size: .76rem; }
+.transcript-preview p { margin: 5px 0 0; color: #526158; font-size: .84rem; }
 .notice { margin-bottom: 12px; padding: 11px 13px; border-radius: 13px; color: #8a4a21; background: #fff0e5; font-size: .79rem; }
 .notice.success { color: #17633a; background: #dff3e5; }
 
 .score-ring { width: 122px; height: 122px; margin: 20px auto 12px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(#17633a 0 84%, #e4e9e5 84%); }
+.score-ring.unscored { background: #e4e9e5; }
 .score-ring::before { content: ''; width: 94px; height: 94px; border-radius: 50%; background: #f6f8f5; grid-area: 1/1; }
 .score-ring div { grid-area: 1/1; z-index: 1; text-align: center; }
 .score-ring strong, .score-ring span { display: block; }

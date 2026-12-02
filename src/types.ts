@@ -15,9 +15,12 @@ export interface Question {
 }
 
 export interface AttemptResult {
-  score: number
-  accuracy: number
-  improvement: number
+  score: number | null
+  accuracy: number | null
+  improvement: number | null
   feedback: string
-  missedPhrase: string
+  missedPhrase?: string
+  transcript?: string
+  durationSeconds: number
+  evaluationMethod: 'speech-recognition' | 'recording-only'
 }

@@ -31,16 +31,7 @@ export async function saveAttempt(
   const session = await ensureSession()
   if (!session) throw new Error('无法创建匿名学习会话')
 
-  let recordingPath: string | null = null
-  if (audioBlob) {
-    recordingPath = `${session.user.id}/${crypto.randomUUID()}.webm`
-    const { error: uploadError } = await supabase.storage
-      .from('recordings')
-      .upload(recordingPath, audioBlob, { contentType: audioBlob.type || 'audio/webm' })
-    if (uploadError) throw uploadError
-  }
-
-  const { error } = await supabase.from('attempts').insert({
+  const { data: attempt, error } = await supabase.from('attempts').insert({
     user_id: session.user.id,
     question_id: question.id,
     question_version: question.version,
@@ -48,9 +39,38 @@ export async function saveAttempt(
     accuracy: result.accuracy,
     improvement: result.improvement,
     feedback: result.feedback,
-    recording_path: recordingPath,
-    scoring_version: 'demo-v1',
-  })
+    transcript: result.transcript ?? null,
+    duration_seconds: result.durationSeconds,
+    evaluation_method: result.evaluationMethod,
+    recording_path: null,
+    scoring_version: 'browser-speech-v1',
+  }).select('id').single()
   if (error) throw error
-  return { mode: 'database' as const }
+
+  let warning = ''
+  if (audioBlob && attempt) {
+    const rawType = audioBlob.type.toLowerCase()
+    const contentType = rawType.startsWith('audio/mp4')
+      ? 'audio/mp4'
+      : rawType.startsWith('audio/mpeg')
+        ? 'audio/mpeg'
+        : 'audio/webm'
+    const extension = contentType === 'audio/mp4' ? 'm4a' : contentType === 'audio/mpeg' ? 'mp3' : 'webm'
+    const recordingPath = `${session.user.id}/${attempt.id}.${extension}`
+    const { error: uploadError } = await supabase.storage
+      .from('recordings')
+      .upload(recordingPath, audioBlob, { contentType })
+
+    if (uploadError) {
+      warning = `练习记录已保存，但录音上传失败：${uploadError.message}`
+    } else {
+      const { error: updateError } = await supabase
+        .from('attempts')
+        .update({ recording_path: recordingPath })
+        .eq('id', attempt.id)
+      if (updateError) warning = `录音已上传，但记录关联失败：${updateError.message}`
+    }
+  }
+
+  return { mode: 'database' as const, warning }
 }
