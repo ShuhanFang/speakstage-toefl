@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AudioLines, BarChart3, Blocks, BookOpen, Bookmark, Check, ChevronLeft,
-  CircleUserRound, Clock3, ExternalLink, Flag, Headphones, Home, Layers3,
+  AudioLines, BarChart3, Blocks, BookOpen, Bookmark, ChevronLeft,
+  CircleUserRound, Clock3, ExternalLink, Eye, EyeOff, Flag, Headphones, Home, Layers3,
   Library, Mic, Play, RotateCcw, Route, ScanSearch, ScanText, Sparkles,
   Target, TrendingUp, Trophy, Volume2,
 } from 'lucide-react'
@@ -53,6 +53,7 @@ function App() {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [puzzleAnswer, setPuzzleAnswer] = useState<string[]>([])
   const [played, setPlayed] = useState(false)
+  const [showPrompt, setShowPrompt] = useState(false)
   const [recording, setRecording] = useState(false)
   const [recorded, setRecorded] = useState(false)
   const [audioBlob, setAudioBlob] = useState<Blob>()
@@ -89,6 +90,7 @@ function App() {
     setSelectedKeys([])
     setPuzzleAnswer([])
     setPlayed(false)
+    setShowPrompt(false)
     setRecorded(false)
     setAudioBlob(undefined)
     setTranscript('')
@@ -186,6 +188,7 @@ function App() {
     setSaveStatus('')
     setPracticeMode('repeat')
     setPlayed(false)
+    setShowPrompt(false)
   }
 
   function checkCapture() {
@@ -248,7 +251,7 @@ function App() {
           {screen === 'home' && (
             <section className="screen">
               <div className="title-row"><div><p className="eyebrow">今日训练</p><h1>完成一组 Listen and Repeat</h1></div><button className="icon-button" aria-label="个人资料"><CircleUserRound /></button></div>
-              <article className="stage-card"><div className="stage-card__top"><div><span>当前阶段 2 / 5</span><h2>准确复述</h2></div><b>{completedSentences} / 7 句</b></div><div className="progress"><span style={{ width: `${completedSentences / 7 * 100}%` }} /></div><div className="progress-copy"><span>完成整组后生成训练总结</span><span>{Math.round(completedSentences / 7 * 100)}%</span></div></article>
+              <article className="stage-card"><div className="stage-card__top"><div><span>当前阶段 1 / 5</span><h2>准确复述</h2></div><b>{completedSentences} / 7 句</b></div><div className="progress"><span style={{ width: `${completedSentences / 7 * 100}%` }} /></div><div className="progress-copy"><span>完成整组后生成训练总结</span><span>{Math.round(completedSentences / 7 * 100)}%</span></div></article>
               <article className="task-card"><div className="card-heading"><h2>校园学生服务中心</h2><span>原创仿真题</span></div><p className="task-description">一个校园情境，共 7 句话，难度逐句递增。</p><SentenceProgress count={completedSentences} total={7} /><div className="training-steps"><span><ScanSearch />信息捕手</span><span><Blocks />句子拼图</span><span><Mic />精准复述</span></div><button className="primary-button" onClick={continueDailyPractice}><Play />{completedSentences === 0 ? '开始第 1 句' : completedSentences >= 7 ? '查看整组总结' : `继续第 ${completedSentences + 1} 句`}</button></article>
               <button className="insight-row" onClick={() => navigate('report')}><span className="insight-icon"><TrendingUp /></span><span><strong>真实进步趋势</strong><small>按“组 → 句 → 训练环节”记录</small></span><b>{completedSentences}/7</b></button>
             </section>
@@ -272,9 +275,9 @@ function App() {
               <div className="practice-header"><button className="icon-button" onClick={() => navigate('home')} aria-label="返回今日"><ChevronLeft /></button><span>Listen and Repeat · 句 {sentenceIndex + 1} / {sentences.length}</span><span className={`source-badge ${selectedSet.source}`}>{sourceLabels[selectedSet.source]}</span></div>
               <SentenceProgress count={sentenceIndex} total={sentences.length} />
               <ModeProgress mode={practiceMode} />
-              {practiceMode === 'capture' && <><div className="practice-title"><p className="eyebrow">先理解</p><h1>听到了哪些关键信息？</h1><p>先听懂，再组织和复述。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} reveal={false} onPlay={playPrompt} /><div className="key-grid">{currentSentence.keyOptions.map((option) => { const value = `${option.label}:${option.value}`; return <button key={value} className={selectedKeys.includes(value) ? 'selected' : ''} onClick={() => setSelectedKeys((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])}><small>{option.label}</small>{option.value}</button> })}</div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={selectedKeys.length < 2} onClick={checkCapture}>进入句子拼图</button></>}
+              {practiceMode === 'capture' && <><div className="practice-title"><p className="eyebrow">先理解</p><h1>听到了哪些关键信息？</h1><p>先听懂，再组织和复述。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} onPlay={playPrompt} /><div className="key-grid">{currentSentence.keyOptions.map((option) => { const value = `${option.label}:${option.value}`; return <button key={value} className={selectedKeys.includes(value) ? 'selected' : ''} onClick={() => setSelectedKeys((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])}><small>{option.label}</small>{option.value}</button> })}</div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={selectedKeys.length < 2} onClick={checkCapture}>进入句子拼图</button></>}
               {practiceMode === 'puzzle' && <><div className="practice-title"><p className="eyebrow">再组织</p><h1>按英语语序拼出句子</h1><p>先找主干，再补充时间、地点或条件。</p></div><div className="puzzle-section"><strong>你的句子</strong><div className="answer-bank">{puzzleAnswer.length ? puzzleAnswer.map((chunk, index) => <button key={`${chunk}-${index}`} onClick={() => setPuzzleAnswer((current) => current.filter((_, itemIndex) => itemIndex !== index))}>{chunk}</button>) : <span>点击下方语块…</span>}</div></div><div className="puzzle-section"><strong>语块</strong><div className="word-bank">{[...currentSentence.chunks].reverse().map((chunk) => <button key={chunk} disabled={puzzleAnswer.includes(chunk)} onClick={() => setPuzzleAnswer((current) => [...current, chunk])}>{chunk}</button>)}</div></div>{saveStatus && <div className="notice" role="status">{saveStatus}</div>}<button className="primary-button" disabled={puzzleAnswer.length !== currentSentence.chunks.length} onClick={checkPuzzle}>进入精准复述</button></>}
-              {practiceMode === 'repeat' && <><div className="practice-title"><p className="eyebrow">最后输出</p><h1>脱离文字，完整复述</h1><p>按考试节奏只说一次，限时 {currentSentence.durationSeconds} 秒。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} reveal onPlay={playPrompt} /><div className="record-zone"><button className={`record-button ${recording ? 'recording' : ''}`} onClick={toggleRecording} aria-label={recording ? '停止录音' : '开始录音'}><Mic /></button><p>{recording ? '正在录音，再次点击停止' : recorded ? '录音完成，可以查看本句反馈' : '听完后点击录音'}</p></div>{transcript && <div className="transcript-preview"><strong>实时识别</strong><p>{transcript}</p></div>}{saveStatus && <div className="notice" role="status">{saveStatus}</div>}{recorded && <button className="primary-button" onClick={finishAttempt}>查看本句反馈</button>}</>}
+              {practiceMode === 'repeat' && <><div className="practice-title"><p className="eyebrow">最后输出</p><h1>脱离文字，完整复述</h1><p>按考试节奏只说一次，限时 {currentSentence.durationSeconds} 秒。</p></div><AudioPrompt played={played} prompt={currentSentence.prompt} canReveal showPrompt={showPrompt} onTogglePrompt={() => setShowPrompt((visible) => !visible)} onPlay={playPrompt} /><div className="record-zone"><button className={`record-button ${recording ? 'recording' : ''}`} onClick={toggleRecording} aria-label={recording ? '停止录音' : '开始录音'}><Mic /></button><p>{recording ? '正在录音，再次点击停止' : recorded ? '录音完成，可以查看本句反馈' : '听完后点击录音'}</p></div>{transcript && <div className="transcript-preview"><strong>实时识别</strong><p>{transcript}</p></div>}{saveStatus && <div className="notice" role="status">{saveStatus}</div>}{recorded && <button className="primary-button" onClick={finishAttempt}>查看本句反馈</button>}</>}
             </section>
           )}
 
@@ -284,7 +287,7 @@ function App() {
 
           {screen === 'summary' && <section className="screen summary-screen"><div className="summary-icon"><Trophy /></div><p className="eyebrow">Listen and Repeat 完成</p><h1>7 句话全部完成</h1><p className="lead">三种玩法服务于每一句，整组完成后才计为一次 Listen and Repeat 任务。</p><article className="feedback-card summary-card"><div><span>完成内容</span><strong>1 个情境 · 7 句话</strong></div><div><span>训练环节</span><strong>听辨 · 语序 · 精准复述</strong></div><div><span>下一步</span><strong>继续练习 10–12 秒长句</strong></div></article><button className="primary-button" onClick={() => navigate('home')}>完成今日任务</button><button className="secondary-button full" onClick={restartDailySet}>重新练习本组</button></section>}
 
-          {screen === 'stage' && <section className="screen"><p className="eyebrow">你的成长路线</p><h1>阶段 2 · 准确复述</h1><p className="lead">以完整的七句任务为单位判断掌握度。</p><div className="milestones"><Milestone done icon={<Check />} title="短句准确复述" text="8 秒以内句子稳定" /><Milestone current icon={<AudioLines />} title="长句信息保留" text="当前重点：句尾信息与条件从句" /><Milestone icon={<Mic />} title="整组考试稳定" text="连续三组达到目标区间" /><Milestone icon={<Layers3 />} title="完整表达" text="进入 Take an Interview 训练" /><Milestone icon={<Flag />} title="考试稳定" text="完整口语模考达到目标区间" /></div></section>}
+          {screen === 'stage' && <section className="screen"><p className="eyebrow">你的成长路线</p><h1>阶段 1 · 准确复述</h1><p className="lead">当前只确定阶段 1 的训练组合；后续阶段根据你的要求逐步补充。</p><div className="milestones"><Milestone current icon={<AudioLines />} title="阶段 1 · 准确复述" text="目标：听懂关键信息、还原语序并完整复述。当前组合：信息捕手 + 句子拼图 + 精准复述。" /><Milestone icon={<Target />} title="阶段 2 · 流畅启动" text="目标：听到任务后快速开口，减少无意义停顿。训练组合待确认。" /><Milestone icon={<Layers3 />} title="阶段 3 · 信息组织" text="目标：形成清晰的观点、理由和例子结构。训练组合待确认。" /><Milestone icon={<Mic />} title="阶段 4 · 完整表达" text="目标：在限定时间内持续、连贯并使用具体细节。训练组合待确认。" /><Milestone icon={<Flag />} title="阶段 5 · 考试稳定" text="目标：在完整口语任务中稳定达到目标表现。训练组合待确认。" /></div></section>}
 
           {screen === 'report' && <section className="screen"><p className="eyebrow">基于真实练习记录</p><h1>进步报告</h1><p className="lead">数据按“组 → 句 → 训练环节”记录，既看整组完成情况，也定位具体失误。</p><div className="empty-state"><TrendingUp /><h2>正在积累你的基线</h2><p>完成至少 3 组 Listen and Repeat 后，再比较短句、长句和复练效果。</p></div><article className="next-card"><Sparkles /><div><strong>现在可以做什么</strong><p>先完成今天的 7 句话，建立第一组真实训练记录。</p></div></article><button className="secondary-button full" onClick={continueDailyPractice}>继续今日训练</button></section>}
 
@@ -306,8 +309,8 @@ function ModeProgress({ mode }: { mode: PracticeMode }) {
   return <div className="mode-progress">{modes.map((item, index) => <span key={item.id} className={index < current ? 'done' : index === current ? 'active' : ''}>{index < current ? '✓ ' : ''}{item.label}</span>)}</div>
 }
 
-function AudioPrompt({ played, prompt, reveal, onPlay }: { played: boolean; prompt: string; reveal: boolean; onPlay: () => void }) {
-  return <article className="audio-card"><button className="play-button" onClick={onPlay} aria-label="播放题目"><Volume2 /></button><div className={`wave ${played ? 'playing' : ''}`} aria-hidden="true">{[10,18,30,22,36,24,32,17,11].map((height, index) => <i key={index} style={{ height }} />)}</div><p>{played ? (reveal ? prompt : '已播放，请选择两个关键信息') : '点击播放，先不要看原文'}</p><small><Headphones />建议佩戴耳机</small></article>
+function AudioPrompt({ played, prompt, canReveal = false, showPrompt = false, onTogglePrompt, onPlay }: { played: boolean; prompt: string; canReveal?: boolean; showPrompt?: boolean; onTogglePrompt?: () => void; onPlay: () => void }) {
+  return <article className="audio-card"><button className="play-button" onClick={onPlay} aria-label="播放题目"><Volume2 /></button><div className={`wave ${played ? 'playing' : ''}`} aria-hidden="true">{[10,18,30,22,36,24,32,17,11].map((height, index) => <i key={index} style={{ height }} />)}</div><p>{showPrompt ? prompt : played ? '已播放，原文保持隐藏' : '点击播放，先不要看原文'}</p>{canReveal && <button className="prompt-toggle" onClick={onTogglePrompt}>{showPrompt ? <EyeOff /> : <Eye />}{showPrompt ? '隐藏原文' : '显示原文'}</button>}<small><Headphones />建议佩戴耳机</small></article>
 }
 
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void }) {

@@ -107,6 +107,8 @@ svg { width: 20px; height: 20px; }
 .wave.playing i { animation: wave .8s ease-in-out 2 alternate; }
 @keyframes wave { to { transform: scaleY(.55); opacity: .85; } }
 .audio-card > p { margin: 8px 0; font-size: .92rem; }
+.prompt-toggle { min-height: 40px; margin: 4px auto 12px; padding: 8px 12px; border: 1px solid #dce4dd; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #17633a; background: #eef2ee; font-size: .78rem; font-weight: 650; }
+.prompt-toggle svg { width: 16px; height: 16px; }
 .audio-card small { display: flex; align-items: center; justify-content: center; gap: 6px; color: #718077; }
 .audio-card small svg { width: 15px; height: 15px; }
 .record-zone { padding: 25px 0 20px; text-align: center; }
@@ -225,6 +227,7 @@ svg { width: 20px; height: 20px; }
   .task-card, .audio-card, .feedback-card, .report-card, .question-card, .milestone > div:last-child, .icon-button { color: #eef5ef; background: #1a241d; border-color: #344138; }
   .eyebrow, .lead, .focus-row p, .insight-row small, .question-card p, .record-zone p, .feedback-title p, .milestone p { color: #a9b6ac; }
   .secondary-button { color: #e7eee8; background: #222d25; border-color: #3a493f; }
+  .prompt-toggle { color: #79d59b; background: #222d25; border-color: #3a493f; }
   .source-tabs button { color: #c2ccc4; background: #1a241d; border-color: #3a493f; }
   .score-ring { background: conic-gradient(#79d59b 0 84%, #29352d 84%); }
   .score-ring::before { background: #111813; }
